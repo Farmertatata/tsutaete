@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ja" data-m="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ツタエテ</title>
+<link rel="stylesheet" href="lib/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="地図"></div>
+<div id="edges" aria-hidden="true"></div>
+
+<header>
+  <canvas id="compass" aria-hidden="true"></canvas>
+  <button id="goal"></button>
+</header>
+
+<nav id="tools" aria-label="地図の操作">
+  <button id="bRot" title="進行方向を上にする／北を上にする"></button>
+  <button id="bIn" title="拡大">＋</button>
+  <button id="bOut" title="縮小">−</button>
+  <button id="bDay" title="昼の配色／夜の配色"></button>
+  <button id="bHome" title="自分の位置に戻る">自分へ</button>
+</nav>
+
+<div id="toasts" role="status"></div>
+
+<footer>
+  <button id="aide"><b id="aideWho">ポポ</b><span id="aideText">必要なことだけ、ここで伝えます</span><small id="aideN"></small></button>
+  <a id="att" href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地図：国土地理院最適化ベクトルタイルを加工</a>
+  <div id="bar">
+    <div id="squad"></div>
+    <button id="bPut">置く</button>
+    <button id="bChat">会話</button>
+    <button id="bJoin">つなぐ</button>
+  </div>
+</footer>
+
+<section id="sheet" hidden></section>
+<div id="drawbar" hidden><span>地図をなぞって描く</span><button id="bDrawEnd">終わる</button></div>
+<input id="file" type="file" accept="image/*" hidden>
+
+<script src="lib/maplibre-gl.js"></script>
+<script src="lib/trystero.js"></script>
+<script src="lib/qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
