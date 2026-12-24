@@ -1,5 +1,5 @@
 'use strict';
-/* ツタエテ（tsutaete）試作 v0.5 — ビルド不要。index.html を開くだけで動く。
+/* ツタエテ（tsutaete）試作 v0.5.1 — ビルド不要。index.html を開くだけで動く。
    地図：国土地理院 最適化ベクトルタイル（建物の輪郭線つき）
    通信：Trystero（WebRTC の端末間通信。位置や写真を溜めるサーバーは無い） */
 
@@ -477,7 +477,7 @@ function aideTick() {
 }
 function speak(text, now1) {
   $('aideText').textContent = text; $('aide').classList.remove('new'); void $('aide').offsetWidth; $('aide').classList.add('new'); navigator.vibrate?.(now1 ? [80, 60, 80] : 60);
-  if (!voice || !window.speechSynthesis) return; if (rec) { later.push(text); return; }   // 聞いている間は話さない
+  if (!voice || !window.speechSynthesis) return; if (hearing) { later.push(text); return; }   // 聞いている間は話さない
   if (now1) speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text.replace(/([\d.]+)km/g, '$1キロ').replace(/(\d+)m/g, '$1メートル')); u.lang = 'ja-JP'; u.rate = 1.15; speechSynthesis.speak(u);
 }
@@ -493,7 +493,7 @@ function sheetAide(keep) {
 }
 // ───────── ポポに話す（聞き取った文を、敵・注意・助け・集合・名指しの伝言・質問に分ける。AIは使っていない）
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null; const later = [];
+let rec = null, hearing = false, turnNo = 0, heardLog = []; const later = [];
 const ALIAS = { ハル: '春|晴|遥', ミオ: '澪|美緒|美央|未央', ケン: '健|剣|賢', ユイ: '唯|結衣|優衣|由衣' };   // 音声認識は名前を漢字で返すことがある
 const kata = t => t.replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 96));
 const kanNum = t => { let sum = 0, d = 0; for (const c of t) { const i = '〇一二三四五六七八九'.indexOf(c); if (i >= 0) d = d * 10 + i; else { sum += (d || 1) * (c === '百' ? 100 : 10); d = 0; } } return sum + d; };
@@ -550,21 +550,81 @@ function parse(raw) {
 }
 const understand = alts => alts.filter(Boolean).map(parse).reduce((a, b) => b.score > a.score ? b : a);   // 聞き取りの候補のうち、意味が取れたものを選ぶ
 
-function stopRec() { const r = rec; rec = null; if (r) { r.onend = r.onerror = r.onresult = null; try { r.abort(); } catch { } } while (later.length) speak(later.shift(), false); }
-function listen(out) {
-  stopRec(); speechSynthesis?.cancel?.(); const r = rec = new SR(); let alts = null, bad = '';
-  Object.assign(r, { lang: 'ja-JP', interimResults: true, maxAlternatives: 5 }); out.textContent = '聞いています'; out.classList.add('on');
-  r.onresult = e => { const x = e.results[e.results.length - 1]; out.textContent = [...e.results].map(y => y[0].transcript).join(''); if (x.isFinal) alts = [...x].map(a => a.transcript); };
-  r.onerror = e => bad = { 'not-allowed': 'マイクが許可されていません。下に文字を打っても伝えられます。', 'service-not-allowed': 'この画面では音声認識を使えません。下に文字を打っても伝えられます。', network: '音声認識につながりません。電波を確かめるか、文字で伝えてください。', 'no-speech': '声が聞こえませんでした。「もう一度話す」を押してください。' }[e.error] || '聞き取れませんでした。「もう一度話す」を押してください。';
-  r.onend = () => { rec = null; out.classList.remove('on'); while (later.length) speak(later.shift(), false); if (alts) plan(understand(alts)); else out.textContent = bad || '聞き取れませんでした。「もう一度話す」を押してください。'; };
-  try { r.start(); } catch { rec = null; out.textContent = '音声認識を始められませんでした。文字で伝えてください。'; }
+const flush = () => { while (later.length) speak(later.shift(), false); };
+const nap = ms => new Promise(f => setTimeout(f, ms));
+function stopRec() { turnNo++; hearing = false; const r = rec; rec = null; if (r) { for (const k of EVS) r['on' + k] = null; try { r.abort(); } catch { } } flush(); }
+const EVS = ['start', 'audiostart', 'soundstart', 'speechstart', 'speechend', 'soundend', 'audioend', 'nomatch', 'result', 'error', 'end'];
+
+// 1回ぶんの聞き取り。始まらない、返事がない、のどちらも時間で見切る（端末によっては何の合図も返らないため）
+function hearOnce(show, plain, mark) {
+  return new Promise(done => {
+    const r = rec = new SR(); let text = '', alts = null, bad = '', over = false, timer;
+    const end = why => { if (over) return; over = true; clearTimeout(timer); for (const k of EVS) r['on' + k] = null; try { r.abort(); } catch { } if (rec === r) rec = null; done({ alts: alts || (text ? [text] : null), bad: why }); };
+    const wait = (ms, why) => { clearTimeout(timer); timer = setTimeout(() => { mark(`時間切れ:${why}`); end(why); }, ms); };
+    r.lang = 'ja-JP'; r.interimResults = !plain; r.maxAlternatives = plain ? 1 : 5;
+    for (const k of EVS) r['on' + k] = e => {
+      mark(k + (e.error ? `:${e.error}` : ''));
+      if (k === 'start' || k === 'audiostart') { show('どうぞ、話してください', true); wait(7000, 'silent'); }
+      if (k === 'soundstart' || k === 'speechstart') { if (!text) show('声が入っています', true); wait(7000, 'noanswer'); }
+      if (k === 'result') { const x = e.results[e.results.length - 1]; text = [...e.results].map(y => y[0].transcript).join(''); show(text, true); if (x.isFinal) { alts = e.results.length > 1 ? [text] : [...x].map(a => a.transcript); end(''); } else wait(2500, ''); }
+      if (k === 'error') bad = e.error;
+      if (k === 'end') end(bad || 'noanswer');
+    };
+    wait(5000, 'nostart');
+    try { r.start(); } catch (e) { mark(`例外:${e.name}`); end('nostart'); }
+  });
 }
+// マイクに音が入っているかを2秒だけ測る。認識側とマイク側のどちらが原因かを切り分ける
+async function micLevel() {
+  let st; try { st = await mic(); } catch (e) { return -1; }
+  const c = new AudioContext(), a = c.createAnalyser(), d = new Float32Array(a.fftSize); let p = 0;
+  await c.resume?.(); c.createMediaStreamSource(st).connect(a);
+  for (let i = 0; i < 20; i++) { await nap(100); a.getFloatTimeDomainData(d); for (const v of d) p = Math.max(p, Math.abs(v)); }
+  st.getTracks().forEach(t => t.stop()); c.close(); return p;
+}
+async function listen(out, input) {
+  stopRec(); const no = ++turnNo, gone = () => no !== turnNo, t0 = now(); heardLog = [];
+  const mark = x => heardLog.push(`${((now() - t0) / 1000).toFixed(1)} ${x}`), show = (t, on) => { if (!gone()) { out.textContent = t; out.classList.toggle('on', !!on); } };
+  hearing = true; $('logs').hidden = true;
+  const ps = await navigator.permissions?.query({ name: 'microphone' }).then(x => x.state, () => '不明'); mark(`マイク許可:${ps}`);
+  if (ps !== 'granted') {                          // 先に許可をもらう。音声認識だけだと、許可の画面が出ない端末がある
+    show('マイクの許可を確かめています');
+    try { (await mic()).getTracks().forEach(t => t.stop()); mark('マイク取得'); await nap(300); }
+    catch (e) { mark(`マイク取得失敗:${e.name}`); if (gone()) return; return giveUp(out, input, 'not-allowed'); }
+  }
+  if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) { speechSynthesis.cancel(); mark('声を止めた'); await nap(300); }
+  if (gone()) return;
+  show('準備しています'); let a = await hearOnce(show, false, mark);
+  if (gone()) return;
+  if (!a.alts && /nostart|noanswer|silent|aborted/.test(a.bad)) { mark('設定を変えて再試行'); show('つなぎ直しています'); await nap(400); if (gone()) return; a = await hearOnce(show, true, mark); if (gone()) return; }
+  if (a.alts) { hearing = false; mark(`聞き取り:${a.alts.join('／')}`); flush(); return plan(understand(a.alts)); }
+  let why = a.bad;
+  if (!/not-allowed|service|network|language|no-speech/.test(why)) { show('マイクに声が入るか確かめます。何か話してください', true); const p = await micLevel(); mark(`マイク音量:${p.toFixed(3)}`); if (gone()) return; why = p < 0 ? 'not-allowed' : p < .015 ? 'mute' : 'engine'; }
+  giveUp(out, input, why);
+}
+const WHY = {
+  'not-allowed': 'マイクが許可されていません。アドレス欄の左の印を押し、マイクを許可してください。',
+  mute: 'マイクに音が入っていません。通話や録音など、ほかのアプリがマイクを使っていないか確かめてください。',
+  network: '音声認識につながりません。電波を確かめてください。',
+  'no-speech': '声が聞こえませんでした。「もう一度話す」を押してください。',
+  'service-not-allowed': 'このブラウザでは音声認識が使えない設定です。',
+  engine: 'マイクに声は入っていますが、ブラウザの音声認識が答えません。',
+};
+function giveUp(out, input, why) {
+  hearing = false; flush(); out.classList.remove('on'); out.textContent = WHY[why] || WHY.engine;
+  $('logs').hidden = false; if (why === 'engine' || /service/.test(why)) { keep({ kb: true }); $('byKey').className = 'main'; $('byEar').className = ''; }
+}
+const logText = () => ['ツタエテ v0.5.1 聞き取りの記録', navigator.userAgent, `音声認識:${window.SpeechRecognition ? '標準' : ''}${window.webkitSpeechRecognition ? ' webkit' : ''}${matchMedia('(display-mode: standalone)').matches ? ' ホーム画面から' : ''}`, ...heardLog].join('\n');
 function sheetTalk() {
-  const out = el('div', { className: 'hear', textContent: 'この端末のブラウザは音声認識に対応していません。文字で伝えられます。' }), say1 = [...mates.values()][0]?.name || 'ハル';
-  sheet('ポポに話す', '', out, el('p', { textContent: `例：「敵2人、右前30メートル」「${say1}、少し待って」「ここ、段差あり」「${say1}はどこ？」` }),
-    SR ? grid(btn('もう一度話す', () => listen(out), 'main')) : null, form('文字で伝える', '伝える', t => t && plan(understand([t]))),
-    SR ? el('p', { className: 'gap', textContent: '声は、ブラウザの音声認識（Chromeなど）の会社に送られて文字になります。' }) : null);
-  openWith = 'talk'; $('sheet').onclose = stopRec; if (SR) listen(out);
+  const who = [...mates.values()][0]?.name || 'ハル', out = el('div', { className: 'hear' }), f = form('ここに入力', '伝える', t => t && plan(understand([t]))), input = f.querySelector('input');
+  const kb = btn('キーボードのマイクで話す', () => { stopRec(); out.classList.remove('on'); out.textContent = 'キーボードのマイクの印を押して話し、「伝える」を押してください'; input.focus(); }, memo.kb || !SR ? 'main' : ''); kb.id = 'byKey';
+  const ear2 = SR && btn('もう一度話す', () => { keep({ kb: false }); listen(out, input); }, memo.kb ? '' : 'main'); if (ear2) ear2.id = 'byEar';
+  sheet('ポポに話す', '', out, el('p', { textContent: `例：「敵2人、右前30メートル」「${who}、少し待って」「ここ、段差あり」「${who}はどこ？」` }), f,
+    grid(...[ear2, kb].filter(Boolean)),
+    el('button', { id: 'logs', hidden: true, textContent: '聞き取りの記録をコピー', onclick: async () => { try { await navigator.clipboard.writeText(logText()); toast('コピーしました。そのまま相談に貼れます'); } catch { input.value = ''; const t = el('textarea', { value: logText(), readOnly: true }); $('logs').replaceWith(t); t.select(); } } }),
+    el('p', { className: 'gap', textContent: '声は、ブラウザやキーボードの音声認識の会社（多くはGoogle）に送られて文字になります。' }));
+  openWith = 'talk'; $('sheet').onclose = stopRec;
+  if (!SR || memo.kb) kb.onclick(); else listen(out, input);      // 前に音声認識が使えなかった端末では、最初からキーボードで聞く
 }
 // 伝える前に3秒だけ見せる。手がふさがっていても、待てばそのまま届く
 function plan(r) {

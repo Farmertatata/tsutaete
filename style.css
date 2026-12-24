@@ -121,3 +121,5 @@ label{display:block;font-size:13px;color:var(--dim);margin-top:8px}
 .hello button{font-size:17px;font-weight:700;min-height:52px}
 .hello p{margin:0 0 10px!important}
 @media(prefers-reduced-motion:reduce){.hear.on::before{animation:none}}
+#logs{margin-top:8px;width:100%}
+#sheet textarea{width:100%;height:120px;margin-top:8px;font:12px/1.5 monospace}
