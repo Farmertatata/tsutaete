@@ -4,8 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>ツタエテ</title>
+<meta name="description" content="仲間の位置と、必要なことだけが届く地図">
+<meta name="theme-color" content="#0b2326">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="lib/maplibre-gl.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div id="map" aria-label="地図"></div>
@@ -18,10 +23,10 @@
 
 <nav id="tools" aria-label="地図の操作">
   <button id="bRot" title="進行方向を上にする／北を上にする"></button>
-  <button id="bIn" title="拡大">＋</button>
-  <button id="bOut" title="縮小">−</button>
+  <button id="bIn" class="zoom" title="拡大">＋</button>
+  <button id="bOut" class="zoom" title="縮小">−</button>
   <button id="bDay" title="昼の配色／夜の配色"></button>
-  <button id="bHome" title="自分の位置に戻る">自分へ</button>
+  <button id="bHome" title="自分の位置に戻る" hidden>自分へ</button>
 </nav>
 
 <div id="toasts" role="status"></div>
@@ -31,6 +36,7 @@
   <a id="att" href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地図：国土地理院最適化ベクトルタイルを加工</a>
   <div id="bar">
     <div id="squad"></div>
+    <button id="bTalk">話す</button>
     <button id="bPut">置く</button>
     <button id="bChat">会話</button>
     <button id="bJoin">つなぐ</button>
@@ -44,6 +50,6 @@
 <script src="lib/maplibre-gl.js"></script>
 <script src="lib/trystero.js"></script>
 <script src="lib/qrcode.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
